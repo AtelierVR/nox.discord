@@ -7,7 +7,9 @@
         "Nox.Users",
         "Nox.Sessions",
         "Nox.Instances",
-        "Nox.CCK.Sessions"
+        "Nox.CCK.Sessions",
+        "Nox.Entities",
+        "Nox.Players"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

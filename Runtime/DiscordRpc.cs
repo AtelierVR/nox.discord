@@ -28,20 +28,28 @@ public class DiscordRpc {
 	private static ILibAPI _libApi;
 
 	/// <summary>
-	/// <c>true</c> between a successful <see cref="Initialize"/> and <see cref="Dispose"/>.
-	/// <para>Every native entry point is guarded by it. Calling into discord-rpc before the library
-	/// is initialized — or after it has been shut down — dereferences the internal RPC connection,
-	/// which is <c>null</c> at that point, and crashes the process inside <c>Discord_UpdatePresence</c>
-	/// (observed instruction: <c>mov dword ptr [rcx+164h], 1</c> with <c>rcx = 0</c>, i.e. a method
-	/// called on a null object). Since the access violation is fatal it cannot be caught in managed
-	/// code, so the guard has to happen before the call.</para>
+	/// <c>true</c> between <see cref="Initialize"/> and <see cref="Dispose"/>.
+	/// <para>⚠️ Every native entry point must be guarded by a state check: calling into discord-rpc
+	/// without a live connection dereferences a null internal object and kills the process (fatal
+	/// access violation, not catchable in managed code).</para>
 	/// </summary>
 	public static bool IsInitialized { get; private set; }
+
+	/// <summary><c>true</c> between the native <c>ready</c> callback and the loss of the connection.</summary>
+	public static bool IsReady { get; private set; }
+
+	/// <summary><c>true</c> while <see cref="RunCallbacks"/> dispatches a native callback (the library is not re-entrant).</summary>
+	private static bool _dispatchingCallbacks;
+
+	/// <summary>Whether a native call is safe: initialized, connected, outside a callback dispatch.</summary>
+	private static bool CanCallNative
+		=> IsInitialized && IsReady && !_dispatchingCallbacks;
 
 	[MonoPInvokeCallback(typeof(OnReadyInfo))]
 	public static void ReadyCallback(ref DiscordUser connectedUser) {
 		if (!IsInitialized)
 			return;
+		IsReady = true;
 		Callbacks.readyCallback?.Invoke(ref connectedUser);
 	}
 
@@ -51,6 +59,7 @@ public class DiscordRpc {
 	public static void DisconnectedCallback(int errorCode, string message) {
 		if (!IsInitialized)
 			return;
+		IsReady = false;
 		Callbacks.disconnectedCallback?.Invoke(errorCode, message);
 	}
 
@@ -103,6 +112,11 @@ public class DiscordRpc {
 		public OnRequestInfo      requestCallback;
 	}
 
+	/// <summary>
+	/// Mirror of the native <c>DiscordRichPresence</c>.
+	/// <para>⚠️ Field order/types must match the shipped DLL exactly: it predates the upstream
+	/// <c>partyPrivacy</c> member, so adding a field shifts the whole tail of the struct.</para>
+	/// </summary>
 	[Serializable, StructLayout(LayoutKind.Sequential)]
 	public struct RichPresenceStruct {
 		public IntPtr state;   /* max 128 bytes */
@@ -116,11 +130,11 @@ public class DiscordRpc {
 		public IntPtr partyId;        /* max 128 bytes */
 		public int    partySize;
 		public int    partyMax;
-		public int    partyPrivacy;
 		public IntPtr matchSecret;    /* max 128 bytes */
 		public IntPtr joinSecret;     /* max 128 bytes */
 		public IntPtr spectateSecret; /* max 128 bytes */
-		public bool   instance;
+		[MarshalAs(UnmanagedType.I1)]
+		public bool   instance;       /* int8_t */
 	}
 
 	[Serializable]
@@ -135,11 +149,6 @@ public class DiscordRpc {
 		No     = 0,
 		Yes    = 1,
 		Ignore = 2
-	}
-
-	public enum PartyPrivacy {
-		Private = 0,
-		Public  = 1
 	}
 
 	/// <summary>
@@ -158,23 +167,13 @@ public class DiscordRpc {
 		_updateHandlers  = _libApi.GetDelegate<UpdateHandlersDelegate>("discord-rpc", "Discord_UpdateHandlers");
 	}
 
-	/// <summary>
-	/// Shuts the RPC connection down and unloads the native library.
-	/// <para>The managed entry points are released before the shutdown so that a callback firing
-	/// during the teardown can never re-enter the mod, and the shutdown itself runs before the
-	/// library is released.</para>
-	/// </summary>
+	/// <summary>Shuts the connection down and unloads the native library.</summary>
 	public static void Dispose() {
 		Callbacks      = default;
 		IsInitialized  = false;
 
-		if (_shutdown != null) {
-			try {
-				_shutdown();
-			} catch {
-				// Ignore errors during shutdown
-			}
-		}
+		// Must run before the unload: otherwise the IO thread keeps the IPC pipe held.
+		ShutdownNative();
 
 		_libApi?.Unload("discord-rpc");
 		_libApi = null;
@@ -191,6 +190,10 @@ public class DiscordRpc {
 		if (_initialize == null)
 			throw new InvalidOperationException("DiscordRpc.InitializeLib must be called before DiscordRpc.Initialize.");
 
+		// Release a connection left by a previous domain (torn down without its Dispose): otherwise the
+		// new one can never take the IPC pipe.
+		ShutdownNative();
+
 		Callbacks = handlers;
 
 		EventHandlers staticEventHandlers = new EventHandlers();
@@ -205,38 +208,60 @@ public class DiscordRpc {
 		IsInitialized = true;
 	}
 
+	/// <summary>Closes the connection, keeping the library loaded so <see cref="Initialize"/> can reopen it.</summary>
 	public static void Shutdown() {
-		if (IsInitialized)
+		if (!IsInitialized)
+			return;
+
+		ShutdownNative();
+	}
+
+	/// <summary>
+	/// Shuts the native connection down even when the managed state says nothing is initialized
+	/// (a domain torn down without <see cref="Dispose"/> still holds the IPC pipe). No-op when the
+	/// library has no connection.
+	/// </summary>
+	private static void ShutdownNative() {
+		IsReady = false;
+		try {
 			_shutdown?.Invoke();
+		} catch {
+			// Ignore errors during shutdown
+		}
 	}
 
 	public static void RunCallbacks() {
-		if (IsInitialized)
+		if (!IsInitialized)
+			return;
+
+		// Native calls from the callbacks themselves would re-enter the library: flag the dispatch so
+		// CanCallNative refuses them.
+		_dispatchingCallbacks = true;
+		try {
 			_runCallbacks?.Invoke();
+		} finally {
+			_dispatchingCallbacks = false;
+		}
 	}
 
 	public static void ClearPresence() {
-		if (IsInitialized)
+		if (CanCallNative)
 			_clearPresence?.Invoke();
 	}
 
 	public static void Respond(string userId, Reply reply) {
-		if (IsInitialized)
+		if (CanCallNative)
 			_respond?.Invoke(userId, reply);
 	}
 
 	public static void UpdateHandlers(ref EventHandlers handlers) {
-		if (IsInitialized)
+		if (CanCallNative)
 			_updateHandlers?.Invoke(ref handlers);
 	}
 
-	/// <summary>
-	/// Pushes a new rich presence. No-op when the library is not initialized: the native call
-	/// dereferences the RPC connection, which is null before <see cref="Initialize"/> and after
-	/// <see cref="Dispose"/>.
-	/// </summary>
+	/// <summary>Pushes a new rich presence; no-op without a live connection (see <see cref="CanCallNative"/>).</summary>
 	public static void UpdatePresence(RichPresence presence) {
-		if (!IsInitialized || _updatePresence == null || presence == null)
+		if (!CanCallNative || _updatePresence == null || presence == null)
 			return;
 
 		var presencestruct = presence.GetStruct();
@@ -262,7 +287,6 @@ public class DiscordRpc {
 		public string       partyId;        /* max 128 bytes */
 		public int          partySize;
 		public int          partyMax;
-		public PartyPrivacy partyPrivacy;
 		public string       matchSecret;    /* max 128 bytes */
 		public string       joinSecret;     /* max 128 bytes */
 		public string       spectateSecret; /* max 128 bytes */
@@ -288,7 +312,6 @@ public class DiscordRpc {
 			_presence.partyId        = StrToPtr(partyId);
 			_presence.partySize      = partySize;
 			_presence.partyMax       = partyMax;
-			_presence.partyPrivacy   = (int)partyPrivacy;
 			_presence.matchSecret    = StrToPtr(matchSecret);
 			_presence.joinSecret     = StrToPtr(joinSecret);
 			_presence.spectateSecret = StrToPtr(spectateSecret);
