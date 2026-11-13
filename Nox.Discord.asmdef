@@ -1,7 +1,8 @@
-{
+﻿{
     "name": "Nox.Discord",
     "rootNamespace": "",
     "references": [
+        "Nox.CCK.Assets",
         "Nox.CCK",
         "UniTask",
         "Nox.Users",
