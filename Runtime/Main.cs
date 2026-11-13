@@ -25,7 +25,7 @@ namespace Nox.Discord {
 
 		private static ISessionAPI SessionAPI
 			=> _coreAPI.ModAPI
-				.GetMod("session")
+				.GetMod("sessions")
 				?.GetInstance<ISessionAPI>();
 
 		private EventSubscription[] _events = Array.Empty<EventSubscription>();

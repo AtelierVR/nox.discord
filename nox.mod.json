@@ -27,7 +27,7 @@
       "register": "git+https://github.com/AtelierVR/nox.users.git"
     },
     {
-      "id": "session",
+      "id": "sessions",
       "type": "recommends",
       "version": ">=1.0.0",
       "register": "git+https://github.com/AtelierVR/nox.sessions.git"
