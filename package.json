@@ -1,6 +1,6 @@
 {
   "name": "nox.discord",
   "displayName": "Nox - Discord Integration",
-  "version": "1.0.0",
-  "description": "Discord Rich Presence integration showing current session status."
+  "version": "1.1.0",
+  "description": "Discord Rich Presence integration built on the Discord Social SDK."
 }

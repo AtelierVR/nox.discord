@@ -2,9 +2,14 @@
   "type": "mod",
   "id": "nox.discord",
   "name": "Discord",
-  "version": "1.0.0",
-  "description": "Rich presence for Discord",
+  "version": "1.1.0",
+  "description": "Rich presence for Discord (Discord Social SDK)",
   "license": "GPL-3.0",
+  "platforms": {
+    "exclude": [
+      "webgl"
+    ]
+  },
   "icon": null,
   "contact": {
     "email": "hactazia@gmail.com",

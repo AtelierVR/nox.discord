@@ -10,7 +10,8 @@
         "Nox.Instances",
         "Nox.CCK.Sessions",
         "Nox.Entities",
-        "Nox.Players"
+        "Nox.Players",
+        "Discord.Sdk"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
@@ -19,6 +20,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.discord.partnersdk",
+            "expression": "[0.0.0,9999.0.0]",
+            "define": "DISCORD_SOCIAL_SDK_EXISTS"
+        }
+    ],
     "noEngineReferences": false
 }
