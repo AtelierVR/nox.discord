@@ -1,0 +1,23 @@
+{
+    "name": "Nox.Discord.Editor",
+    "rootNamespace": "Nox.Discord.Editor",
+    "references": [
+        "Nox.Discord"],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.discord.partnersdk",
+            "expression": "[0.0.0,9999.0.0]",
+            "define": "DISCORD_SOCIAL_SDK_EXISTS"
+        }
+    ],
+    "noEngineReferences": false
+}

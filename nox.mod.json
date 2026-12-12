@@ -42,6 +42,12 @@
       "type": "recommends",
       "version": ">=1.0.0",
       "register": "git+https://github.com/AtelierVR/nox.instances.git"
+    },
+    {
+      "id": "worlds",
+      "type": "recommends",
+      "version": ">=1.0.0",
+      "register": "git+https://github.com/AtelierVR/nox.worlds.git"
     }
   ],
   "entrypoints": {

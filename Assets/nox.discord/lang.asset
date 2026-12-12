@@ -1,0 +1,83 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 776389e82c640c44086d3baf10dd1c7b, type: 3}
+  m_Name: lang
+  m_EditorClassIdentifier: Nox.CCK::Nox.CCK.Language.LanguagePack
+  languages:
+  - IETF: en-US
+    entries:
+    - key: presence.editor.avatar
+      value: "Making an avatar"
+    - key: presence.editor.world
+      value: "Making a world"
+    - key: presence.editor.mod
+      value: "Making a mod"
+    - key: presence.editor.props
+      value: "Making a prop"
+    - key: presence.editor.ui
+      value: "Making UI"
+    - key: presence.editor.shader
+      value: "Writing a shader"
+    - key: presence.editor.material
+      value: "Tweaking a material"
+    - key: presence.editor.prefab
+      value: "Making a prefab"
+    - key: presence.editor.script
+      value: "Writing code"
+    - key: presence.editor.scene
+      value: "Editing a scene"
+    - key: presence.editor.texture
+      value: "Making a texture"
+    - key: presence.editor.audio
+      value: "Working on audio"
+    - key: presence.editor.animation
+      value: "Making an animation"
+    - key: presence.editor.other
+      value: "Making something"
+    - key: presence.playing
+      value: "Playing Nox"
+    - key: presence.in_editor
+      value: "In Editor"
+  - IETF: fr-FR
+    entries:
+    - key: presence.editor.avatar
+      value: "En train de faire un avatar"
+    - key: presence.editor.world
+      value: "En train de faire un world"
+    - key: presence.editor.mod
+      value: "En train de faire un mod"
+    - key: presence.editor.props
+      value: "En train de faire un prop"
+    - key: presence.editor.ui
+      value: "En train de faire de l'UI"
+    - key: presence.editor.shader
+      value: "En train d'écrire un shader"
+    - key: presence.editor.material
+      value: "En train de régler un matériau"
+    - key: presence.editor.prefab
+      value: "En train de faire un prefab"
+    - key: presence.editor.script
+      value: "En train de coder"
+    - key: presence.editor.scene
+      value: "En train d'éditer une scène"
+    - key: presence.editor.texture
+      value: "En train de faire une texture"
+    - key: presence.editor.audio
+      value: "En train de faire de l'audio"
+    - key: presence.editor.animation
+      value: "En train de faire une animation"
+    - key: presence.editor.other
+      value: "En train de créer quelque chose"
+    - key: presence.playing
+      value: "Joue à Nox"
+    - key: presence.in_editor
+      value: "Dans l'éditeur"

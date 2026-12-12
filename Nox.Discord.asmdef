@@ -11,6 +11,10 @@
         "Nox.CCK.Sessions",
         "Nox.Entities",
         "Nox.Players",
+        "Nox.Worlds",
+        "Nox.Network",
+        "Nox.CCK.Worlds",
+        "Nox.CCK.Network",
         "Discord.Sdk"
     ],
     "includePlatforms": [],
