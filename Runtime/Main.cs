@@ -1,12 +1,19 @@
 using System;
+using Cysharp.Threading.Tasks;
+using Discord.Sdk;
+using Nox.CCK.Language;
 using Nox.CCK.Mods.Cores;
 using Nox.CCK.Mods.Events;
 using Nox.CCK.Mods.Initializers;
+using Nox.CCK.Network;
 using Nox.CCK.Sessions;
 using Nox.CCK.Utils;
+using Nox.CCK.Worlds;
+using Nox.Instances;
 using Nox.Players;
 using Nox.Sessions;
 using Nox.Users;
+using Nox.Worlds;
 using UnityEngine;
 
 namespace Nox.Discord {
@@ -15,6 +22,8 @@ namespace Nox.Discord {
 		private static IMainModCoreAPI _coreAPI;
 
 		private bool _isInitialized;
+
+		private LanguagePack _language;
 
 		private static IUserAPI UserAPI
 			=> _coreAPI.ModAPI
@@ -26,22 +35,62 @@ namespace Nox.Discord {
 				.GetMod("sessions")
 				?.GetInstance<ISessionAPI>();
 
+		private static IInstanceAPI InstanceAPI
+			=> _coreAPI?.ModAPI
+				?.GetMod("instances")
+				?.GetInstance<IInstanceAPI>();
+
+		private static IWorldAPI WorldAPI
+			=> _coreAPI?.ModAPI
+				?.GetMod("worlds")
+				?.GetInstance<IWorldAPI>();
+
 		private EventSubscription[] _events = Array.Empty<EventSubscription>();
+
+		private const string PASSWORD_KEY = "password";
+		private const string BUTTONS_KEY  = "discord.presence.buttons";
+		private const string GITHUB_URL   = "https://github.com/AtelierVR";
+		private const string SMALL_IMAGE  = "default";
+
+		private static readonly PresenceButton[] DefaultButtons = {
+			new() { Label = "Open Nox", Url = "https://nox.hactazia.fr/" }
+		};
+
+		private static readonly PresenceButton[] EditorButtons = {
+			new() { Label = "Open", Url = GITHUB_URL }
+		};
 
 		private IUser _lastUser;
 
 		/// <summary>Unix milliseconds of the current presence start (stable: it drives the elapsed timer).</summary>
 		private long _presenceStartedAt;
 
+		private Categories _category         = Categories.None;
+		private Identifier _categoryInstance = Identifier.Invalid;
+		private Identifier _categoryWorld    = Identifier.Invalid;
+		private bool       _privateTag;
+
 		public void OnInitializeMain(IMainModCoreAPI api) {
 			_coreAPI = api;
 
 			DiscordSdk.Initialize(api);
-			DiscordSdk.Ready += OnDiscordReady;
+			DiscordSdk.Ready.AddListener(OnDiscordReady);
+
+			_language = api.AssetAPI.GetAsset<LanguagePack>("lang.asset");
+			LanguageManager.AddPack(_language);
+
+			#if UNITY_EDITOR
+			EditorWork.Changed.AddListener(OnEditorWorkChanged);
+			EditorWork.Start();
+			#endif
 
 			_isInitialized     = true;
 			_lastUser          = null;
 			_presenceStartedAt = 0;
+			_category          = Categories.None;
+			_categoryInstance  = Identifier.Invalid;
+			_categoryWorld     = Identifier.Invalid;
+			_privateTag        = false;
 
 			_events = new[] {
 				api.EventAPI.Subscribe("user_fetch", OnUserUpdateEvent),
@@ -54,6 +103,9 @@ namespace Nox.Discord {
 			UpdatePresence(_lastUser, CurrentSession());
 		}
 
+		public void OnUpdateMain()
+			=> DiscordSdk.Tick();
+
 		/// <summary>Pushes the presence again once the SDK is connected (a disconnected write is dropped).</summary>
 		private void OnDiscordReady() {
 			if (!_isInitialized)
@@ -61,6 +113,11 @@ namespace Nox.Discord {
 
 			UpdatePresence(_lastUser, CurrentSession());
 		}
+
+		#if UNITY_EDITOR
+		private void OnEditorWorkChanged()
+			=> UpdatePresence(_lastUser, CurrentSession());
+		#endif
 
 		/// <summary>The session currently selected, or <c>null</c> when there is none.</summary>
 		private static ISession CurrentSession()
@@ -122,13 +179,110 @@ namespace Nox.Discord {
 		}
 
 		/// <summary>Second line of the presence: the session title (the party is rendered by Discord).</summary>
-		private static string State(ISession session) {
+		private string State(ISession session) {
 			if (session == null)
 				return "In Menu";
 
 			var title = session.GetTitle()?.Trim();
-			return string.IsNullOrEmpty(title) ? "In Session" : title;
+			var state = string.IsNullOrEmpty(title) ? "In Session" : title;
+			return IsPrivate(session) ? state + " · private" : state;
 		}
+
+		private bool IsPrivate(ISession session)
+			=> _privateTag || HasPassword(session);
+
+		private static bool HasPassword(ISession session)
+			=> session != null
+			&& session.TryGetProperty<string>(Serializer.Hash(PASSWORD_KEY), out var password)
+			&& !string.IsNullOrEmpty(password);
+
+		private static bool HasPrivateTag(string[] tags) {
+			if (tags == null)
+				return false;
+
+			foreach (var tag in tags) {
+				if (string.IsNullOrWhiteSpace(tag))
+					continue;
+
+				var value = tag.Trim().ToLowerInvariant();
+				if (value == "private" || value == "prive" || value == "privé" || value == PASSWORD_KEY)
+					return true;
+			}
+
+			return false;
+		}
+
+		private static PresenceButton[] Buttons()
+			=> Application.isEditor && !Application.isPlaying
+			? EditorButtons
+			: Config.Load().Get(BUTTONS_KEY, DefaultButtons);
+
+		private void EnsureCategory(ISession session) {
+			var instance = session?.GetInstance() ?? Identifier.Invalid;
+			var world    = session?.GetWorld() ?? Identifier.Invalid;
+
+			if (instance.Equals(_categoryInstance) && world.Equals(_categoryWorld))
+				return;
+
+			_categoryInstance = instance;
+			_categoryWorld    = world;
+			_category         = Categories.None;
+			_privateTag       = false;
+
+			ResolveCategoryAsync(instance, world).Forget();
+		}
+
+		private async UniTaskVoid ResolveCategoryAsync(Identifier instance, Identifier world) {
+			var category   = Categories.None;
+			var privateTag = false;
+
+			try {
+				var instanceAPI = InstanceAPI;
+				if (instance.IsValid() && instanceAPI != null) {
+					var data   = await instanceAPI.Fetch(instance);
+					category   = Categories.From(data?.Tags);
+					privateTag = HasPrivateTag(data?.Tags);
+				}
+
+				if (category == Categories.None) {
+					var worldAPI = WorldAPI;
+					if (world.IsValid() && worldAPI != null) {
+						var data = await worldAPI.Fetch(world);
+						category = Categories.From(data?.Tags);
+					}
+				}
+			} catch (Exception e) {
+				Warn($"Could not resolve the presence category of {instance}: {e.Message}");
+			}
+
+			if (!_isInitialized || _coreAPI == null)
+				return;
+
+			var current = CurrentSession();
+			if (current == null || !current.GetInstance().Equals(instance))
+				return;
+
+			_category   = category;
+			_privateTag = privateTag;
+			UpdatePresence(_lastUser, current);
+		}
+
+		private static void Warn(string message)
+			=> _coreAPI?.LoggerAPI?.LogWarning(message);
+
+		private static ActivityTypes ActivityOf(Categories category) {
+			if (category == Categories.Cinema)
+				return ActivityTypes.Watching;
+			if (category == Categories.Concert)
+				return ActivityTypes.Listening;
+			if (category == Categories.Game)
+				return ActivityTypes.Competing;
+
+			return ActivityTypes.Playing;
+		}
+
+		private string Localized(string key, string fallback)
+			=> _language == null ? fallback : new Language(key).Resolve();
 
 		private void UpdatePresence(IUser user, ISession session) {
 			if (!_isInitialized)
@@ -141,31 +295,40 @@ namespace Nox.Discord {
 			var players  = PlayerCount(session);
 			var capacity = session?.GetCapacity() ?? 0;
 
+			EnsureCategory(session);
+
 			if (_presenceStartedAt == 0)
 				_presenceStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
+			var details = _category != Categories.None ? _category.Display : Localized("presence.playing", "Playing Nox");
+			var state   = Application.isEditor && !Application.isPlaying
+				? Localized("presence.in_editor", "In Editor")
+				: State(session);
+
 			#if UNITY_EDITOR
-			var details = "VR Game Development";
-			var state   = Application.isEditor && !Application.isPlaying ? "In Editor" : State(session);
-			#else
-			var details = "Playing Nox";
-			var state   = State(session);
+			if (_category == Categories.None && Application.isEditor && !Application.isPlaying)
+				details = Localized(EditorWork.Key, "Making something");
 			#endif
 
-			var largeImage = IsImageUrl(thumbnail) ? thumbnail : "";
-			var largeText  = largeImage.Length > 0 && !string.IsNullOrEmpty(display) ? display : "";
+			var largeImage = IsImageUrl(thumbnail) ? thumbnail : SMALL_IMAGE;
+			var largeText  = largeImage != SMALL_IMAGE && !string.IsNullOrEmpty(display) ? display : "";
+
+			var smallImage = largeImage == SMALL_IMAGE ? "" : SMALL_IMAGE;
+			var smallText  = smallImage.Length > 0 ? "Nox" : "";
 
 			DiscordSdk.SetPresence(
 				details: details,
 				state: state,
 				largeImage: largeImage,
 				largeText: largeText,
-				smallImage: "",
-				smallText: "",
+				smallImage: smallImage,
+				smallText: smallText,
 				startTimestampMs: _presenceStartedAt,
 				partyId: PartyId(session),
 				partySize: players,
-				partyMax: capacity
+				partyMax: capacity,
+				type: ActivityOf(_category),
+				buttons: Buttons()
 			);
 		}
 
@@ -182,18 +345,29 @@ namespace Nox.Discord {
 		public void OnDisposeMain() {
 			_isInitialized = false;
 
-			DiscordSdk.Ready -= OnDiscordReady;
+			DiscordSdk.Ready.RemoveListener(OnDiscordReady);
 
 			foreach (var sub in _events)
 				_coreAPI.EventAPI.Unsubscribe(sub);
 			_events = Array.Empty<EventSubscription>();
 
+			LanguageManager.RemovePack(_language);
+			_language = null;
+
+			#if UNITY_EDITOR
+			EditorWork.Changed.RemoveListener(OnEditorWorkChanged);
+			EditorWork.Stop();
+			#endif
+
 			DiscordSdk.Shutdown();
 
 			_lastUser          = null;
 			_presenceStartedAt = 0;
+			_category          = Categories.None;
+			_categoryInstance  = Identifier.Invalid;
+			_categoryWorld     = Identifier.Invalid;
+			_privateTag        = false;
 			_coreAPI           = null;
 		}
 	}
-
 }
