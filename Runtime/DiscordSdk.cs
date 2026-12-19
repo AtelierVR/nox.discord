@@ -1,5 +1,7 @@
 using System;
+#if DISCORD_SOCIAL_SDK_EXISTS
 using Discord.Sdk;
+#endif
 using Nox.CCK.Mods.Cores;
 using Nox.CCK.Utils;
 using UnityEngine.Events;
@@ -39,7 +41,11 @@ namespace Nox.Discord {
 		private static int? _lastPresenceHash;
 
 		/// <summary>Type of the last presence pushed: Discord keeps one activity per type.</summary>
+#if DISCORD_SOCIAL_SDK_EXISTS
 		private static ActivityTypes? _pushedType;
+#else
+		private static int? _pushedType;
+#endif
 
 		/// <summary>Set once the SDK reports <c>Client.Status.Ready</c> (a live connection).</summary>
 		public static bool IsReady { get; private set; }
@@ -269,7 +275,11 @@ namespace Nox.Discord {
 			string partyId,
 			int partySize,
 			int partyMax,
+#if DISCORD_SOCIAL_SDK_EXISTS
 			ActivityTypes type = ActivityTypes.Playing,
+#else
+			int type = 0,
+#endif
 			PresenceButton[] buttons = null
 		) {
 			if (!_alive)
@@ -373,7 +383,11 @@ namespace Nox.Discord {
 			string partyId,
 			int partySize,
 			int partyMax,
+#if DISCORD_SOCIAL_SDK_EXISTS
 			ActivityTypes type,
+#else
+			int type,
+#endif
 			PresenceButton[] buttons
 		) {
 			unchecked {

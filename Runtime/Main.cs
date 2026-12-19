@@ -1,6 +1,8 @@
 using System;
 using Cysharp.Threading.Tasks;
+#if DISCORD_SOCIAL_SDK_EXISTS
 using Discord.Sdk;
+#endif
 using Nox.CCK.Language;
 using Nox.CCK.Mods.Cores;
 using Nox.CCK.Mods.Events;
@@ -270,6 +272,7 @@ namespace Nox.Discord {
 		private static void Warn(string message)
 			=> _coreAPI?.LoggerAPI?.LogWarning(message);
 
+#if DISCORD_SOCIAL_SDK_EXISTS
 		private static ActivityTypes ActivityOf(Categories category) {
 			if (category == Categories.Cinema)
 				return ActivityTypes.Watching;
@@ -280,6 +283,9 @@ namespace Nox.Discord {
 
 			return ActivityTypes.Playing;
 		}
+#else
+		private static int ActivityOf(Categories category) => 0;
+#endif
 
 		private string Localized(string key, string fallback)
 			=> _language == null ? fallback : new Language(key).Resolve();
